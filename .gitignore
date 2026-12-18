@@ -1,0 +1,7 @@
+__pycache__/
+*.blend1
+checks/
+cycle-frames/
+failure-frames/
+draft.png
+detail-draft.png
