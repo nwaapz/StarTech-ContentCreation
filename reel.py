@@ -57,7 +57,7 @@ def classic(n):
     img=preview(1+(n-1)%240)
     draw=ImageDraw.Draw(img)
     draw.rectangle((255,6,539,36),fill=img.getpixel((254,6)))
-    draw.text((508,23),'HEALTHY CYCLE   %d / 2'%(1+(n-1)//240),font=font(7,2),fill=muted,anchor='rm')
+    draw_text(draw,(508,23),'HEALTHY CYCLE   %d / 2'%(1+(n-1)//240),font=font(6 if FARSI else 7,2),fill=muted,anchor='rm',max_width=245)
     return np.asarray(img)
 alert='#ff7252'
 sky='#55cfff'
@@ -83,7 +83,8 @@ def graphic(n,frame):
     ov=Image.new('RGBA',(1080,1920))
     draw=ImageDraw.Draw(ov)
     def text(x,y,t,ft,color,anchor='lm'):
-        draw.text((2*x,2*y),t,font=ft,fill=color,anchor=anchor)
+        limit=476 if y>=880 or y==56 else (235 if y==23 else 200)
+        draw_text(draw,(2*x,2*y),t,font=ft,fill=color,anchor=anchor,max_width=limit*2)
     def line(x,y,r,z,c,w=2):
         draw.line((2*x,2*y,2*r,2*z),fill=c,width=2*w)
     def ring(x,y,r,c,width=2):
@@ -94,7 +95,7 @@ def graphic(n,frame):
         line(0,959-y,540,959-y,(4,9,16,alpha),1)
     text(32,23,'TU5    /    1.6  16V',label,muted)
     text(508,23,tag,label,muted,'rm')
-    text(30,56,heading,title,white)
+    text(508 if FARSI else 30,56,heading,title,white,'rm' if FARSI else 'lm')
     line(32,84,508,84,'#304050',3)
     line(32,84,32+476*(n-a+1)/(b-a),84,tint,3)
     for j,row in enumerate(body.splitlines()):text(270,887+j*30,row,sentence,white,'mm')
@@ -132,6 +133,32 @@ def encoder(path,audio=False):
     cmd+=['-vcodec','libx264','-threads','2','-preset','veryfast','-crf','15','-pix_fmt','yuv420p','-movflags','+faststart',str(path)]
     return subprocess.Popen(cmd,stdin=subprocess.PIPE)
 if __name__=='__main__':
+    if FARSI:
+        target=base/'TU5-50s-reel-fa.mp4'
+        if '--sheet' in sys.argv:
+            selected=[31,91,121,211,510,560,710,820,990,1110,1250,1410]
+            sheet=Image.new('RGB',(540*4,960*3),'#040910')
+            for j,n in enumerate(selected):
+                if n<=480:
+                    annotated=classic(n)
+                else:
+                    shot=next((r for r in ranges if r[0]<=n<=r[1]),None)
+                    available=files_for(*shot) if shot else [960]
+                    nearest=min(available,key=lambda f:abs(f-n))
+                    annotated=graphic(n,read(nearest))
+                sheet.paste(Image.fromarray(annotated),(j%4*540,j//4*960))
+            sheet.save(base/'checks/farsi-captions.png')
+            sys.exit(0)
+        with encoder(target,True) as output:
+            for index,(n,frame) in enumerate(frames(),1):
+                assert index==n
+                output.stdin.write((classic(n) if n<=480 else graphic(n,frame)).tobytes())
+                if n%120==0 or n==1500: print('Encoded Farsi',n,flush=True)
+        assert output.returncode==0
+        count,seconds=ff.count_frames_and_secs(str(target))
+        assert count==1500 and seconds==50
+        print(target.name,count,seconds,flush=True)
+        sys.exit(0)
     clean=base/'TU5-50s-clean.mp4'
     titled=base/'TU5-50s-reel.mp4'
     with encoder(clean) as c,encoder(titled,True) as t:
