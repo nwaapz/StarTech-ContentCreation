@@ -52,12 +52,18 @@ def frames():
             left=right
         if idx+1<len(ranges):
             for f in range(b+1,ranges[idx+1][0]):yield f,left
-def classic(n):
+def full_size(frame):
+    return Image.fromarray(cv.resize(frame,(1080,1920),interpolation=cv.INTER_LANCZOS4))
+
+def classic(n,frame=None):
+    if FARSI:
+        img=full_size(read(n) if frame is None else frame)
+        return np.asarray(preview(1+(n-1)%240,img,'HEALTHY CYCLE   %d / 2'%(1+(n-1)//240)))
     # Reuse the identical healthy loop and caption style.
     img=preview(1+(n-1)%240)
     draw=ImageDraw.Draw(img)
     draw.rectangle((255,6,539,36),fill=img.getpixel((254,6)))
-    draw_text(draw,(508,23),'HEALTHY CYCLE   %d / 2'%(1+(n-1)//240),font=font(6 if FARSI else 7,2),fill=muted,anchor='rm',max_width=245)
+    draw_text(draw,(508,23),'HEALTHY CYCLE   %d / 2'%(1+(n-1)//240),font=font(7,2),fill=muted,anchor='rm',max_width=245)
     return np.asarray(img)
 alert='#ff7252'
 sky='#55cfff'
@@ -122,19 +128,21 @@ def graphic(n,frame):
         for x,t,c in [(150,'STRAIGHT',sky),(390,'BENT',alert)]:
             line(x-42,750,x+42,750,c,3)
             text(x,778,t,stat,c,'mm')
-    frame=Image.fromarray(frame)
-    ov=ov.resize(frame.size,Image.Resampling.LANCZOS)
+    frame=full_size(frame) if FARSI else Image.fromarray(frame)
+    if frame.size!=ov.size:
+        ov=ov.resize(frame.size,Image.Resampling.LANCZOS)
     frame.paste(ov,mask=ov.getchannel('A'))
     return np.asarray(frame)
 def encoder(path,audio=False):
-    cmd=[ff.get_ffmpeg_exe(),'-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','540x960','-r','30','-i','-']
+    size='1080x1920' if FARSI else '540x960'
+    cmd=[ff.get_ffmpeg_exe(),'-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',size,'-r','30','-i','-']
     if audio:cmd+=['-i',str(base/'TU5-effects.wav'),'-c:a','aac','-b:a','192k']
     else:cmd+=['-an']
     cmd+=['-vcodec','libx264','-threads','2','-preset','veryfast','-crf','15','-pix_fmt','yuv420p','-movflags','+faststart',str(path)]
     return subprocess.Popen(cmd,stdin=subprocess.PIPE)
 if __name__=='__main__':
     if FARSI:
-        target=base/'TU5-50s-reel-fa.mp4'
+        target=base/'TU5-50s-reel-fa-liana.mp4'
         if '--sheet' in sys.argv:
             selected=[31,91,121,211,510,560,710,820,990,1110,1250,1410]
             sheet=Image.new('RGB',(540*4,960*3),'#040910')
@@ -146,13 +154,13 @@ if __name__=='__main__':
                     available=files_for(*shot) if shot else [960]
                     nearest=min(available,key=lambda f:abs(f-n))
                     annotated=graphic(n,read(nearest))
-                sheet.paste(Image.fromarray(annotated),(j%4*540,j//4*960))
-            sheet.save(base/'checks/farsi-captions.png')
+                sheet.paste(Image.fromarray(annotated).resize((540,960),Image.Resampling.LANCZOS),(j%4*540,j//4*960))
+            sheet.save(base/'checks/farsi-liana.png')
             sys.exit(0)
         with encoder(target,True) as output:
             for index,(n,frame) in enumerate(frames(),1):
                 assert index==n
-                output.stdin.write((classic(n) if n<=480 else graphic(n,frame)).tobytes())
+                output.stdin.write((classic(n,frame) if n<=480 else graphic(n,frame)).tobytes())
                 if n%120==0 or n==1500: print('Encoded Farsi',n,flush=True)
         assert output.returncode==0
         count,seconds=ff.count_frames_and_secs(str(target))

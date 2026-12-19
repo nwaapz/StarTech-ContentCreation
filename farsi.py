@@ -1,18 +1,20 @@
 """Persian captions and connected right-to-left text for the TU5 reels.
 
-Render: uv run --with opencv-python-headless --with pillow --with imageio-ffmpeg
-    --with arabic-reshaper --with python-bidi python reel.py --farsi
+Render on macOS with Liana ExtraBold installed in ~/Library/Fonts:
+uv run --with opencv-python-headless --with pillow --with imageio-ffmpeg python reel.py --farsi
 """
+from functools import lru_cache
+from pathlib import Path
+import subprocess
 import sys
-from PIL import ImageFont
+from tempfile import TemporaryDirectory
+from PIL import Image, ImageFont
 
 FARSI = '--farsi' in sys.argv
-if FARSI:
-    import arabic_reshaper
-    from bidi.algorithm import get_display
+LIANA = 'Liana-ExtraBold.ttf'
 
 TRANSLATIONS = {
-    'TU5    /    1.6  16V': 'TU5 | ۱٫۶ لیتر | ۱۶ سوپاپ',
+    'TU5    /    1.6  16V': '\u200f۱۶ سوپاپ  |  ۱٫۶ لیتر  |  TU5',
     'FOUR-STROKE CYCLE': 'چرخهٔ چهارزمانه',
     'Intake': 'مکش',
     'Compression': 'تراکم',
@@ -64,18 +66,40 @@ TRANSLATIONS = {
 }
 TRANSLATIONS.update({f'0{i}   /   04': f'{str(i).translate(str.maketrans("1234", "۱۲۳۴"))} از ۴' for i in range(1, 5)})
 
+def caption_masks(strings, face=LIANA):
+    # Shape all strings in one CoreText pass, preserving native Persian joins.
+    with TemporaryDirectory() as tmp:
+        subprocess.run(['swift', Path(__file__).with_name('hook_type.swift'),
+                        Path.home()/'Library/Fonts'/face, tmp, *strings], check=True)
+        masks = []
+        for i in range(len(strings)):
+            with Image.open(Path(tmp)/f'caption-{i}.png') as image:
+                alpha=image.getchannel('A')
+            masks.append(alpha.crop(alpha.getbbox()))
+        return masks
+
+@lru_cache(maxsize=1)
+def text_masks():
+    return dict(zip(TRANSLATIONS, caption_masks(list(TRANSLATIONS.values()))))
+
+@lru_cache(maxsize=128)
+def fit_mask(text, size, max_width):
+    mask = text_masks()[text]
+    # CoreText renders at 256 points. Limit height as well for tall diacritics.
+    scale = min(size / 256, max_width / mask.width, size / mask.height)
+    return mask.resize((round(mask.width*scale), round(mask.height*scale)), Image.Resampling.LANCZOS)
+
 def draw_text(draw, xy, text, font, fill, anchor='lm', max_width=None):
-    if FARSI:
-        # Shape Arabic-script glyphs, then resolve mixed Persian/Latin direction.
-        # The default Pillow build on this Mac has no libraqm support.
-        text = get_display(arabic_reshaper.reshape(TRANSLATIONS[text]), base_dir='R')
-        if max_width:
-            while draw.textlength(text, font=font) > max_width and font.size > 16:
-                font = font.font_variant(size=font.size - 1)
-    draw.text(xy, text, font=font, fill=fill, anchor=anchor)
+    if not FARSI:
+        draw.text(xy, text, font=font, fill=fill, anchor=anchor)
+        return
+    mask=fit_mask(text,font,max_width)
+    x,y=xy
+    x -= {'l':0, 'm':mask.width/2, 'r':mask.width}[anchor[0]]
+    draw.bitmap((round(x),round(y-mask.height/2)), mask, fill=fill)
 
 def font(size, index=0):
     if FARSI:
-        name = 'Tahoma Bold.ttf' if index == 0 else 'Tahoma.ttf'
-        return ImageFont.truetype('/System/Library/Fonts/Supplemental/' + name, size * 2)
+        # Liana has compact numerals and a low x-height at label sizes.
+        return round(size * (2.35 if size <= 22 else 2))
     return ImageFont.truetype('/System/Library/Fonts/Avenir Next.ttc', size * 2, index=index)

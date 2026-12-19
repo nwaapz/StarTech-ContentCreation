@@ -17,8 +17,9 @@ lines=['The piston draws in air and fuel.','The piston compresses the mixture.',
 def lift(a,peak):
     gap=17.5*math.cos(math.radians((a-peak)/2))-9
     return (max(0,gap-2.1)+2.1*min(1,max(0,(gap+2.1)/4.2))**2)/8.5
-def preview(f):
-    frame=Image.open(base/'cycle-frames'/('frame-%04d.png'%f)).convert('RGB')
+def preview(f,frame=None,tag='FOUR-STROKE CYCLE'):
+    if frame is None:
+        frame=Image.open(base/'cycle-frames'/('frame-%04d.png'%f)).convert('RGB')
     if '--clean' in sys.argv:return frame
     overlay=Image.new('RGBA',(1080,1920))
     draw=ImageDraw.Draw(overlay)
@@ -32,7 +33,7 @@ def preview(f):
     deg=(f-1)*3
     accent=colors[i]
     text(32,23,'TU5    /    1.6  16V',label,muted)
-    text(508,23,'FOUR-STROKE CYCLE',label,muted,'rm')
+    text(508,23,tag,label,muted,'rm')
     text(508 if FARSI else 31,56,names[i],headline,ink,'rm' if FARSI else 'lm')
     text(32 if FARSI else 508,59,'0%d   /   04'%(i+1),small,accent,'lm' if FARSI else 'rm')
     for j in range(4):
@@ -46,7 +47,8 @@ def preview(f):
         text(cx+222,919,'OPEN' if amount>.001 else 'CLOSED',label,ink if amount>.001 else muted,'rm')
         bar(cx,935,222,'#273543',4)
         bar(cx,935,222*amount,color,4)
-    overlay=overlay.resize(frame.size,Image.Resampling.LANCZOS)
+    if frame.size!=overlay.size:
+        overlay=overlay.resize(frame.size,Image.Resampling.LANCZOS)
     frame.paste(overlay,mask=overlay.getchannel('A'))
     return frame
 if '--sheet' in sys.argv:
